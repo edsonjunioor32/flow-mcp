@@ -76,11 +76,18 @@ export async function startServer(core: Core): Promise<ServerRole> {
       if (req.method === "GET" && url.pathname === "/api/health") return json(res, 200, { name: "flow-mcp" });
       if (url.pathname === "/favicon.ico") return void res.writeHead(204).end();
       if (req.method === "GET" && url.pathname === "/") {
-        res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+        // The cookie carries the token for <video>/<img> requests to /media, which cannot send headers. HttpOnly keeps it
+        // away from scripts, SameSite=Strict keeps other sites from sending it. The token is never put in a URL.
+        res.writeHead(200, {
+          "content-type": "text/html; charset=utf-8",
+          "cache-control": "no-store",
+          "set-cookie": `flow_token=${token}; Path=/; HttpOnly; SameSite=Strict`,
+        });
         return res.end(readFileSync(STUDIO_HTML, "utf8").replace("__FLOW_TOKEN__", token));
       }
 
-      const given = req.headers["x-flow-token"] ?? url.searchParams.get("token");
+      const cookie = String(req.headers.cookie ?? "").split(";").map((c) => c.trim()).find((c) => c.startsWith("flow_token="))?.slice("flow_token=".length);
+      const given = req.headers["x-flow-token"] ?? cookie;
       if (given !== token) return json(res, 401, { error: "Missing or wrong token." });
 
       if (req.method === "GET" && url.pathname === "/media") return sendMedia(req, res, url.searchParams.get("path") ?? "");
