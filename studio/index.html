@@ -445,7 +445,7 @@ const api = async (method, body = {}) => {
   if (!res.ok) throw new Error(data.error || res.statusText);
   return data;
 };
-const media = (path) => `/media?token=${TOKEN}&path=${encodeURIComponent(path)}`;
+const media = (path) => `/media?path=${encodeURIComponent(path)}`;
 const toast = (msg, bad) => { const t = Object.assign(document.createElement("div"), { className: "toast" + (bad ? " bad" : ""), textContent: msg }); document.body.append(t); setTimeout(() => t.remove(), bad ? 7000 : 3200); };
 const guard = () => { if (!LIVE) { toast("Not connected — start Flow Studio first.", true); return false; } return true; };
 

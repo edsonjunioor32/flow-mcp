@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { cpus, homedir, tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { promisify } from "node:util";
@@ -25,18 +25,18 @@ const MODEL_DIR = join(HOME_DIR, "models");
 // (FLOW_MCP_MODEL_BASE points at a mirror folder holding the same files). The sizes are what the panel tells the user.
 const SPEECH_MODELS = {
   // English: base.en, an English-only model; those time words best (see PREFERENCE).
-  english: { file: "ggml-base.en.bin", mb: 148, purpose: "for English" },
+  english: { file: "ggml-base.en.bin", mb: 148, purpose: "for English", sha256: "a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002" },
   // Every other language. Measured on Spanish, German, Japanese and Chinese lines (2026-10-13): large-v3-turbo heard
   // every Spanish and German word where small misheard several ("ni un solo" -> "guión solo", "listos" -> "vistos"),
   // placed words as well, and still runs at about ten times real time. q5_0 is its compressed form: the same words at
   // a third of the size.
-  other: { file: "ggml-large-v3-turbo-q5_0.bin", mb: 574, purpose: "for this language" },
+  other: { file: "ggml-large-v3-turbo-q5_0.bin", mb: 574, purpose: "for this language", sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2" },
   // Only names the spoken language, for "auto": right on all 8 test languages in 0.2 s, so an English speaker who never
   // picks a language is not sent the 574 MB model.
-  detect: { file: "ggml-base-q5_1.bin", mb: 60, purpose: "that recognises the language" },
+  detect: { file: "ggml-base-q5_1.bin", mb: 60, purpose: "that recognises the language", sha256: "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898" },
   // Silero voice-activity detection (0.9 MB): finds where people actually speak, so each stretch can be heard on its
   // own (see speechSpans). Lives in ggml-org's own collection, not whisper.cpp's.
-  vad: { file: "ggml-silero-v5.1.2.bin", mb: 0.8, purpose: "that finds where the speech is", base: "https://huggingface.co/ggml-org/whisper-vad/resolve/main" },
+  vad: { file: "ggml-silero-v5.1.2.bin", mb: 0.8, purpose: "that finds where the speech is", base: "https://huggingface.co/ggml-org/whisper-vad/resolve/main", sha256: "29940d98d42b91fbd05ce489f3ecf7c72f0a42f027e4875919a28fb4c04ea2cf" },
 } as const;
 type SpeechModel = keyof typeof SPEECH_MODELS;
 const MODEL_BASE = (process.env.FLOW_MCP_MODEL_BASE ?? "https://huggingface.co/ggerganov/whisper.cpp/resolve/main").replace(/\/+$/, "");
@@ -212,6 +212,15 @@ function fetchModel(kind: SpeechModel): Promise<string> {
     if (statSync(part).size < mb * 0.9e6) {
       rmSync(part, { force: true });
       throw new Error("it arrived incomplete");
+    }
+    // Pinned SHA-256 (from the Hugging Face LFS metadata): a file that does not match is never loaded by whisper-cli.
+    const digest = await new Promise<string>((ok, fail) => {
+      const hash = createHash("sha256");
+      createReadStream(part).on("data", (c) => hash.update(c)).on("error", fail).on("end", () => ok(hash.digest("hex")));
+    });
+    if (digest !== SPEECH_MODELS[kind].sha256) {
+      rmSync(part, { force: true });
+      throw new Error("its checksum did not match the pinned SHA-256, so it was discarded");
     }
     renameSync(part, dest);
     return dest;
